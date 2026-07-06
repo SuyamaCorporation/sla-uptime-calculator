@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SLA稼働率 ダウンタイム計算機</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 min-h-screen text-white">
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <header class="text-center mb-8">
+    <h1 class="text-3xl font-bold text-cyan-400">⚡ SLA稼働率 ダウンタイム計算機</h1>
+    <p class="text-slate-400 mt-2">稼働率からダウンタイムを即時計算</p>
+  </header>
+
+  <!-- 入力セクション -->
+  <div class="bg-slate-800 rounded-2xl p-6 mb-6">
+    <h2 class="text-lg font-semibold text-cyan-300 mb-4">稼働率を入力</h2>
+    <div class="mb-4">
+      <label class="block text-sm text-slate-400 mb-2" for="uptime-input">稼働率 (%)</label>
+      <input id="uptime-input" type="number" step="0.001" min="0" max="100" value="99.9"
+        aria-label="稼働率パーセント入力"
+        class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-2xl font-mono text-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+    </div>
+    <div>
+      <label class="block text-sm text-slate-400 mb-2" for="uptime-slider">スライダー（99.0% 〜 99.999%）</label>
+      <input id="uptime-slider" type="range" min="99.0" max="99.999" step="0.001" value="99.9"
+        aria-label="稼働率スライダー"
+        class="w-full accent-cyan-500 h-3 rounded-full">
+      <div class="flex justify-between text-xs text-slate-500 mt-1">
+        <span>99.0%</span><span>99.9%</span><span>99.99%</span><span>99.999%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 計算結果 -->
+  <div class="bg-slate-800 rounded-2xl p-6 mb-6" role="region" aria-label="ダウンタイム計算結果">
+    <h2 class="text-lg font-semibold text-cyan-300 mb-4">📊 ダウンタイム</h2>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="bg-slate-700 rounded-xl p-4 text-center">
+        <div class="text-xs text-slate-400 mb-1">年間</div>
+        <div id="dt-year" class="text-xl font-bold text-red-400">-</div>
+      </div>
+      <div class="bg-slate-700 rounded-xl p-4 text-center">
+        <div class="text-xs text-slate-400 mb-1">月間</div>
+        <div id="dt-month" class="text-xl font-bold text-orange-400">-</div>
+      </div>
+      <div class="bg-slate-700 rounded-xl p-4 text-center">
+        <div class="text-xs text-slate-400 mb-1">週間</div>
+        <div id="dt-week" class="text-xl font-bold text-yellow-400">-</div>
+      </div>
+      <div class="bg-slate-700 rounded-xl p-4 text-center">
+        <div class="text-xs text-slate-400 mb-1">日間</div>
+        <div id="dt-day" class="text-xl font-bold text-green-400">-</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- プリセット比較表 -->
+  <div class="bg-slate-800 rounded-2xl p-6" role="region" aria-label="SLAプリセット比較表">
+    <h2 class="text-lg font-semibold text-cyan-300 mb-4">📋 一般的なSLAプリセット</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm" role="table" aria-label="SLA稼働率比較表">
+        <thead>
+          <tr class="text-slate-400 border-b border-slate-700">
+            <th class="text-left py-2 pr-4" scope="col">稼働率</th>
+            <th class="text-left py-2 pr-4" scope="col">ニックネーム</th>
+            <th class="text-right py-2 pr-4" scope="col">年間ダウン</th>
+            <th class="text-right py-2 pr-4" scope="col">月間ダウン</th>
+            <th class="text-right py-2" scope="col">週間ダウン</th>
+          </tr>
+        </thead>
+        <tbody id="preset-table"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+const presets = [
+  { pct: 99.0,    nick: "2ナイン" },
+  { pct: 99.5,    nick: "2.5ナイン" },
+  { pct: 99.9,    nick: "3ナイン" },
+  { pct: 99.95,   nick: "3.5ナイン" },
+  { pct: 99.99,   nick: "4ナイン" },
+  { pct: 99.999,  nick: "5ナイン" },
+];
+
+function formatDuration(ms) {
+  if (ms < 1000) return ms.toFixed(0) + "ms";
+  const s = ms / 1000;
+  if (s < 60) return s.toFixed(1) + "秒";
+  const m = s / 60;
+  if (m < 60) return m.toFixed(1) + "分";
+  const h = m / 60;
+  if (h < 24) return h.toFixed(2) + "時間";
+  return (h / 24).toFixed(2) + "日";
+}
+
+function calcDowntime(pct) {
+  const downPct = 1 - (pct / 100);
+  const yearMs = 365.25 * 24 * 3600 * 1000;
+  const monthMs = yearMs / 12;
+  const weekMs = 7 * 24 * 3600 * 1000;
+  const dayMs = 24 * 3600 * 1000;
+  return {
+    year: yearMs * downPct,
+    month: monthMs * downPct,
+    week: weekMs * downPct,
+    day: dayMs * downPct,
+  };
+}
+
+function updateCalc(pct) {
+  const dt = calcDowntime(pct);
+  document.getElementById("dt-year").textContent = formatDuration(dt.year);
+  document.getElementById("dt-month").textContent = formatDuration(dt.month);
+  document.getElementById("dt-week").textContent = formatDuration(dt.week);
+  document.getElementById("dt-day").textContent = formatDuration(dt.day);
+}
+
+function renderPresets() {
+  const tb = document.getElementById("preset-table");
+  tb.innerHTML = presets.map(p => {
+    const dt = calcDowntime(p.pct);
+    return `<tr class="border-b border-slate-700 hover:bg-slate-750 cursor-pointer" onclick="setUptime(${p.pct})" role="row" tabindex="0" onkeydown="if(event.key==='Enter')setUptime(${p.pct})">
+      <td class="py-2 pr-4 font-mono text-cyan-400">${p.pct.toFixed(3)}%</td>
+      <td class="py-2 pr-4 text-slate-300">${p.nick}</td>
+      <td class="text-right py-2 pr-4 text-red-300">${formatDuration(dt.year)}</td>
+      <td class="text-right py-2 pr-4 text-orange-300">${formatDuration(dt.month)}</td>
+      <td class="text-right py-2 text-yellow-300">${formatDuration(dt.week)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function setUptime(val) {
+  document.getElementById("uptime-input").value = val;
+  document.getElementById("uptime-slider").value = val;
+  updateCalc(val);
+}
+
+const input = document.getElementById("uptime-input");
+const slider = document.getElementById("uptime-slider");
+
+input.addEventListener("input", () => {
+  const v = parseFloat(input.value);
+  if (!isNaN(v) && v >= 0 && v <= 100) {
+    slider.value = Math.max(99, Math.min(99.999, v));
+    updateCalc(v);
+  }
+});
+
+slider.addEventListener("input", () => {
+  const v = parseFloat(slider.value);
+  input.value = v.toFixed(3);
+  updateCalc(v);
+});
+
+renderPresets();
+updateCalc(99.9);
+</script>
+</body>
+</html>
